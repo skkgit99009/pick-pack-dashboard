@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Pick &amp; Pack Operations</title>
+<meta name="claude:search" content="Pick and pack fulfilment performance dashboard for warehouse operations. Upload daily pick and pack CSV files, dedupe orders, and see TAT, 5 and 10 minute SLA achievement, shift, monthly and picker analysis with exports. Similar to a quick-commerce warehouse SLA report.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0;--nv:#0f1f3d;--bl:#2563eb;--gr:#16a34a;--or:#ea580c;--rd:#dc2626;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b1220;--card:#162033;--tx:#e5e7eb;--mu:#94a3b8;--bd:#263450}}
+:root[data-theme=dark]{--bg:#0b1220;--card:#162033;--tx:#e5e7eb;--mu:#94a3b8;--bd:#263450}
+html{color-scheme:light dark}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--nv);color:#fff;padding:16px 20px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+header h1{margin:0;font-size:22px}header p{margin:2px 0 0;color:#a5b4d4}.hm{text-align:right;font-size:12px;color:#a5b4d4}.hm b{color:#fff;font-size:18px;display:block}
+nav{background:var(--nv);display:flex;gap:4px;padding:0 14px;overflow-x:auto}
+nav button{background:none;border:0;color:#a5b4d4;padding:10px 14px;cursor:pointer;font:inherit;border-bottom:3px solid transparent;white-space:nowrap}
+nav button.on{color:#fff;border-color:var(--bl)}
+main{padding:16px;max-width:1400px;margin:auto}.pn{display:none}.pn.on{display:block}
+.card{background:var(--card);border-radius:14px;padding:14px 16px;box-shadow:0 1px 3px #0001;margin-bottom:14px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:14px}
+.k{background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 3px #0001;border-top:4px solid var(--bl)}
+.k small{color:var(--mu);display:block}.k b{font-size:26px}.g{border-color:var(--gr)}.o{border-color:var(--or)}.r{border-color:var(--rd)}.click{cursor:pointer}.click:hover{outline:2px solid var(--bl)}
+.f{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.f label{font-size:11px;color:var(--mu);display:flex;flex-direction:column;gap:2px}
+input,select,button.b{font:inherit;padding:6px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx)}
+button.b{background:var(--bl);color:#fff;border:0;cursor:pointer}button.b.s{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.tw{overflow-x:auto;max-width:100%}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}th{color:var(--mu);font-weight:600}
+td.n,th.n{text-align:right}.gr{color:var(--gr);font-weight:600}.or{color:var(--or);font-weight:600}.rd{color:var(--rd);font-weight:600}
+.cg{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}.cg .card{margin:0}.cv{height:260px;position:relative}
+.up{border:2px dashed var(--bd);border-radius:12px;padding:16px;text-align:center}.ok{color:var(--gr)}.er{color:var(--rd)}h3{margin:0 0 10px}.mu{color:var(--mu)}
+</style></head><body>
+<header><div><h1>Pick &amp; Pack Operations</h1><p>Fulfilment Performance Dashboard</p></div>
+<div class="hm"><b id="hN">0</b>unique orders loaded<br><span id="hT">No uploads yet</span></div></header>
+<nav id="nav"></nav>
+<main>
+<div class="card" id="fb"><div class="f">
+<label>Date<input type="date" id="fd"></label><label>Start<input type="date" id="fs"></label><label>End<input type="date" id="fe"></label>
+<label>Month<input type="month" id="fm"></label><label>Year<select id="fy"></select></label>
+<label>Shift<select id="sh"><option value="">All shifts</option><option>Day</option><option>Night</option></select></label>
+<label>Picker<select id="pk"></select></label><label>Packer<select id="kk"></select></label>
+<button class="b s" id="rs">Reset Filters</button></div></div>
+<div class="pn" id="p-overview"></div>
+<div class="pn" id="p-mo"></div>
+<div class="pn" id="p-ma"></div>
+<div class="pn" id="p-pa"></div>
+<div class="pn" id="p-up"></div>
+<div class="card pn" id="bd"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={pick:new Map(),pack:new Map(),ch:{pick:{},pack:{}},ups:[],db:null,dl:null,tab:'overview',ch$:{},bk:null,msg:{pick:'',pack:''},mo:'',ma:'',ps:'n',pd:-1};
+const TABS=[['overview','Overview'],['mo','Monthly Overview'],['ma','Monthly Analysis'],['pa','Picker Analysis'],['up','Upload Data']];
+const p2=n=>String(n).padStart(2,'0'),fmt=s=>s==null||isNaN(s)?'--:--':p2(Math.floor(Math.round(s)/60))+':'+p2(Math.round(s)%60),pc=v=>v==null?'–':v.toFixed(1)+'%';
+const iso=t=>new Date(t*1000).toISOString(),fdt=t=>t>0?iso(t).slice(0,10)+' '+iso(t).slice(11,19):(t<0?'INVALID':'');
+const dk=a=>a>0?iso(a).slice(0,10):'nodate';
+function pd(s){s=(s||'').trim();if(!s)return null;if(/^\d+(\.\d+)?$/.test(s)){const n=+s;return n>20000&&n<80000?Math.round((n-25569)*86400):-1}
+const m=s.match(/^(\d{1,4})[-\/.](\d{1,2})[-\/.](\d{1,4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([AaPp][Mm])?)?/);if(!m)return -1;
+let Y,M,D,h=+(m[4]||0),ap=m[7];if(m[1].length==4){Y=+m[1];M=+m[2];D=+m[3]}else{D=+m[1];M=+m[2];Y=+m[3];if(Y<100)Y+=2000;if(M>12&&D<=12)[D,M]=[M,D]}
+if(ap){ap=ap.toLowerCase();if(ap=='pm'&&h<12)h+=12;if(ap=='am'&&h==12)h=0}
+if(M<1||M>12||D<1||D>31||h>23)return -1;return Date.UTC(Y,M-1,D,h,+(m[5]||0),+(m[6]||0))/1000}
+function csv(t){t=t.replace(/^\uFEFF/,'');const r=[];let w=[],f='',q=0;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=0}else f+=c}else if(c=='"')q=1;else if(c==','){w.push(f);f=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;w.push(f);f='';if(w.some(x=>x.trim()))r.push(w);w=[]}else f+=c}w.push(f);if(w.some(x=>x.trim()))r.push(w);return r}
+function detect(h){const H=h.map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,'')),F=(re,ex)=>H.findIndex(x=>re.test(x)&&!(ex&&ex.test(x)));
+const X=/name|user|picker|packer|by$|status|id$|alloc|list|size|bin|no$/;
+return{o:F(/order/,/date|time|status|type|count|extern/),a:F(/alloc/,/name|by$|user/),n1:F(/picker|pickedby|pickname|pickuser/),n2:F(/packer|packedby|packname|packuser/),
+t1:F(/pick/,X),t2:F(/pack/,X),k:F(/pick/,X)}}
+// ---------- storage ----------
+function localDb(){return new Promise((res,rej)=>{const q=indexedDB.open('ppdash',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');q.onerror=()=>rej(q.error);q.onsuccess=()=>{const db=q.result,tx=m=>db.transaction('d',m).objectStore('d'),P=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)});
+res({collection:c=>({get:async()=>{const ks=await P(tx('readonly').getAllKeys()),vs=await P(tx('readonly').getAll()),docs=[];ks.forEach((k,i)=>{if(String(k).startsWith(c+'/'))docs.push({id:String(k).slice(c.length+1),data:()=>vs[i]})});return{docs}}}),doc:p=>({set:d=>P(tx('readwrite').put(d,p)),delete:()=>P(tx('readwrite').delete(p))})})}})}
+async function init(){try{S.db=await localDb();S.dl={save:async({filename,data})=>{const b=data instanceof Blob?data:new Blob([data]),l=document.createElement('a');l.href=URL.createObjectURL(b);l.download=filename;document.body.appendChild(l);l.click();l.remove()}}}catch(e){}
+if(S.db){try{for(const t of['pick','pack']){const sn=await S.db.collection(t).get();sn.docs.forEach(d=>{const x=d.data();(x.r||[]).forEach(a=>S[t].set(a[0],{o:a[0],a:a[1],t:a[2],k:a[3],n:a[4],d:a[5]}));S.ch[t][x.day]=Math.max(S.ch[t][x.day]||0,+d.id.split('_').pop()+1)})}
+const u=await S.db.collection('uploads').get();S.ups=u.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts)}catch(e){S.err='Could not load saved data: '+(e.message||e.code)}}
+build();render()}
+async function save(t,days){if(!S.db)return;const g={};for(const r of S[t].values()){const d=dk(r.a);(g[d]=g[d]||[]).push(r)}
+for(const day of days){const rs=(g[day]||[]).sort((a,b)=>a.o<b.o?-1:1),n=Math.ceil(rs.length/500);
+for(let i=0;i<n;i++)await S.db.doc(`${t}/${day}_${i}`).set({day,r:rs.slice(i*500,i*500+500).map(r=>[r.o,r.a,r.t,r.k,r.n,r.d])});
+for(let i=n;i<(S.ch[t][day]||0);i++)await S.db.doc(`${t}/${day}_${i}`).delete();S.ch[t][day]=n}}
+async function ingest(t,file){const st=$('st-'+t);st.textContent='Reading…';
+try{const rows=csv(await file.text()),c=detect(rows[0]||[]),ti=t=='pick'?c.t1:c.t2,ni=t=='pick'?c.n1:c.n2;
+if(c.o<0||c.a<0||ti<0)throw new Error('Required columns missing: '+[c.o<0&&'Order No',c.a<0&&'Allocation Date & Time',ti<0&&(t=='pick'?'Pick':'Pack')+' Date & Time'].filter(Boolean).join(', '));
+const m=S[t],days=new Set();let dups=0,n=0;
+for(const r of rows.slice(1)){const o=(r[c.o]||'').trim();if(!o)continue;n++;const a=pd(r[c.a]),tt=pd(r[ti]),k=t=='pack'&&c.k>=0?pd(r[c.k]):null,nm=ni>=0?(r[ni]||'').trim():'';let x=m.get(o);
+if(x){dups++;x.d++;days.add(dk(x.a));if(a!==null)x.a=a;if(tt!==null)x.t=tt;if(k!==null)x.k=k;if(nm)x.n=nm}else{x={o,a,t:tt,k,n:nm,d:0};m.set(o,x)}days.add(dk(x.a))}
+const ts=Date.now(),up={ts,type:t,name:file.name,rec:n,dups,uniq:n-dups};S.ups.unshift(up);
+st.textContent='Saving…';await save(t,days);if(S.db)await S.db.doc('uploads/'+ts).set(up);
+S.msg[t]=`<span class="ok">✔ ${esc(file.name)}</span> · ${n} records · ${dups} duplicates removed · ${n-dups} new/updated · ${new Date(ts).toLocaleString()}${S.db?'':' <span class="er">(not saved: storage unavailable)</span>'}`}
+catch(e){S.msg[t]=`<span class="er">✖ ${esc(e.message||e.code||e)}</span>`}
+build();render()}
+// ---------- model ----------
+let ALL=[];
+const chk=(a,t)=>a==null?['bad','Missing allocation time']:a<0?['bad','Invalid allocation time']:t==null?['bad','Missing timestamp']:t<0?['bad','Invalid timestamp']:t<a?['bad','Negative TAT']:['ok',t-a];
+function build(){const ks=new Set([...S.pick.keys(),...S.pack.keys()]);ALL=[...ks].map(o=>{const p=S.pick.get(o),k=S.pack.get(o),x={o,hp:!!p,hk:!!k,dp:p?p.d:0,dk:k?k.d:0,pn:p?p.n:'',kn:k?k.n:'',pt:p?p.t:null,kt:k?k.t:null};
+x.a=p&&p.a>0?p.a:k&&k.a>0?k.a:null;
+if(p){[x.pS,x.pT]=chk(p.a,p.t)}if(k){[x.kS,x.kT]=chk(k.a,k.t);const ps=k.k!=null&&k.k>0?k.k:(p&&p.t>0?p.t:null);x.dur=x.kS=='ok'&&ps!=null&&k.t>=ps?k.t-ps:null}
+if(x.a!=null){const h=Math.floor(x.a%86400/3600);x.sh=h>=7&&h<22?'Day':'Night';x.od=iso(h<7?x.a-86400:x.a).slice(0,10)}else{x.sh='Unknown';x.od=null}return x});
+const u=f=>[...new Set(ALL.map(f).filter(Boolean))].sort();
+fill('pk','All pickers',u(x=>x.pn));fill('kk','All packers',u(x=>x.kn));fill('fy','All years',u(x=>x.od&&x.od.slice(0,4)));
+$('hN').textContent=ALL.length.toLocaleString();$('hT').textContent=S.ups.length?'Last updated '+new Date(S.ups[0].ts).toLocaleString():'No uploads yet'}
+function fill(id,l,v){const e=$(id),c=e.value;e.innerHTML=`<option value="">${l}</option>`+v.map(x=>`<option>${esc(x)}</option>`).join('');e.value=v.includes(c)?c:''}
+function filt(all){const g=id=>$(id).value;return ALL.filter(x=>{if(!all){if((g('fd')||g('fs')||g('fe')||g('fm')||g('fy'))&&!x.od)return false;if(g('fd')&&x.od!=g('fd'))return false;if(g('fs')&&x.od<g('fs'))return false;if(g('fe')&&x.od>g('fe'))return false;if(g('fm')&&x.od.slice(0,7)!=g('fm'))return false;if(g('fy')&&x.od.slice(0,4)!=g('fy'))return false}
+return(!g('sh')||x.sh==g('sh'))&&(!g('pk')||x.pn==g('pk'))&&(!g('kk')||x.kn==g('kk'))})}
+function st(l,p){const R=l.filter(x=>x['h'+p]),V=R.filter(x=>x[p+'S']=='ok'),T=x=>x[p+'T'],w5=V.filter(x=>T(x)<=300).length,w10=V.filter(x=>T(x)<=600).length,A=V.filter(x=>T(x)<=600),dups=R.reduce((s,x)=>s+x['d'+p],0);
+return{orig:R.length+dups,dups,uniq:R.length,valid:V.length,inv:R.length-V.length,w5,a5:V.length-w5,w10,a10:V.length-w10,avg:A.length?A.reduce((s,x)=>s+T(x),0)/A.length:null,p5:V.length?w5/V.length*100:null,p10:V.length?w10/V.length*100:null}}
+const PB=()=>S.pack.size?'k':'p';
+function row(label,l){const p=st(l,'p'),k=st(l,'k'),P=PB()=='k'?k:p,d=l.filter(x=>x.sh=='Day').length,n=l.filter(x=>x.sh=='Night').length;
+return{Label:label,Orders:l.length,'Avg Pick TAT':fmt(p.avg),'Avg Pack TAT':fmt(k.avg),'Avg A2P':fmt(k.avg),'Pick 5-Min %':pc(p.p5),'Pick 10-Min %':pc(p.p10),'Pack 5-Min %':pc(k.p5),'Pack 10-Min %':pc(k.p10),'5-Min Breaches':P.a5,'10-Min Breaches':P.a10,'Day Orders':d,'Night Orders':n,r:{p,k,P,d,n}}}
+const by=(l,f)=>{const m=new Map();l.forEach(x=>{const k=f(x);if(k!=null&&k!=='')(m.get(k)||m.set(k,[]).get(k)).push(x)});return[...m].sort((a,b)=>a[0]<b[0]?-1:1)};
+const cls=v=>v==null?'':v>=90?'gr':v>=75?'or':'rd';
+function tbl(rows,keys,opt={}){if(!rows.length)return'<p class="mu">No data for the current selection.</p>';keys=keys||Object.keys(rows[0]).filter(k=>k!='r');
+return`<div class="tw"><table><thead><tr>${keys.map(k=>`<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${keys.map(k=>`<td class="${/%/.test(k)?cls(parseFloat(r[k])):''}">${esc(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+// ---------- views ----------
+function render(){$('nav').innerHTML=TABS.map(t=>`<button class="${S.tab==t[0]?'on':''}" data-t="${t[0]}">${t[1]}</button>`).join('');
+document.querySelectorAll('.pn').forEach(e=>e.classList.toggle('on',e.id=='p-'+S.tab));$('fb').style.display=['overview','pa'].includes(S.tab)?'':'none';$('bd').classList.toggle('on',!!S.bk&&S.tab=='overview');
+({overview,mo:monthly,ma:analysis,pa:people,up:upload})[S.tab]()}
+function overview(){const l=filt(),p=st(l,'p'),k=st(l,'k'),P=PB()=='k'?k:p,sh=P.valid?l.filter(x=>x.sh=='Day'&&x[PB()+'S']=='ok').length:0,nt=l.filter(x=>x.sh=='Night').length;
+const kp=(t,v,c,a)=>`<div class="k ${c} ${a?'click':''}" ${a?`data-b="${a}"`:''}><small>${t}</small><b>${v}</b></div>`;
+const R=(n,a,b)=>`<tr><td>${n}</td><td class="n">${a}</td><td class="n">${b}</td></tr>`;
+$('p-overview').innerHTML=(S.err?`<p class="er">${esc(S.err)}</p>`:'')+`<div class="grid">${kp('Total Unique Orders',l.length.toLocaleString(),'')}${kp('Within 5 Min %',pc(P.p5),'g')}${kp('Within 10 Min %',pc(P.p10),'g')}${kp('Average A2P',fmt(k.avg),'')}${kp('Average Pick Time',fmt(p.avg),'')}${kp('Average Pack Time',fmt(k.avg),'')}${kp('5-Minute Breaches',P.a5,'o','5')}${kp('10-Minute Breaches',P.a10,'r','10')}${kp('Night Shift Orders',nt,'')}${kp('Day Shift SLA Base',sh,'')}</div>
+<div class="card"><h3>Pick vs Pack Comparison</h3><div class="tw"><table><thead><tr><th>Performance Metric</th><th class="n">Pick Data</th><th class="n">Pack Data</th></tr></thead><tbody>${[['Original Records','orig'],['Duplicate Records Removed','dups'],['Unique Orders','uniq'],['Valid Orders','valid'],['Invalid Timestamp Records','inv'],['Orders Within 5 Minutes','w5'],['Orders Above 5 Minutes','a5'],['Orders Within 10 Minutes','w10'],['Orders Above 10 Minutes','a10']].map(m=>R(m[0],p[m[1]],k[m[1]])).join('')}${R('Average TAT (MM:SS)',fmt(p.avg),fmt(k.avg))}${R('5-Minute Achievement %',pc(p.p5),pc(k.p5))}${R('10-Minute Achievement %',pc(p.p10),pc(k.p10))}</tbody></table></div><p class="mu">Average TAT uses valid orders ≤ 10:00. Percentages use all valid orders. Breach cards use ${PB()=='k'?'Allocation→Pack (A2P)':'Pick'} TAT.</p></div>`;
+renderBd(l)}
+function breachRows(l,b){const P=PB();return l.filter(x=>x[P+'S']=='ok'&&x[P+'T']>(b=='10'?600:300)).map(x=>({'Order No':x.o,'Allocation Date & Time':fdt(x.a),'Pick Date & Time':fdt(x.pt),'Pack Date & Time':fdt(x.kt),'Pick TAT':fmt(x.pT),'Pack TAT':fmt(x.kT),'A2P TAT':fmt(x.kT),'Picker Name':x.pn,'Packer Name':x.kn,'Breach Category':x[P+'T']>600?'Above 10 min':'5–10 min'}))}
+function renderBd(l){const e=$('bd');if(!S.bk||S.tab!='overview'){e.classList.remove('on');return}e.classList.add('on');const q=($('bq')||{}).value||'',c=($('bc')||{}).value||'',rs=breachRows(l,S.bk).filter(r=>(!c||r['Breach Category']==c)&&(!q||r['Order No'].toLowerCase().includes(q.toLowerCase())||r['Picker Name'].toLowerCase().includes(q.toLowerCase())||r['Packer Name'].toLowerCase().includes(q.toLowerCase())));
+e.innerHTML=`<h3>${S.bk=='5'?'5-Minute Breach Orders (above 5 min)':'10-Minute Breach Orders (above 10 min)'} · ${rs.length}</h3><div class="f" style="margin-bottom:8px"><input id="bq" placeholder="Search order / picker / packer" value="${esc(q)}"><select id="bc"><option value="">All categories</option><option>5–10 min</option><option>Above 10 min</option></select><button class="b" data-x="bcsv">Export CSV</button><button class="b s" data-x="bxl">Export Excel</button><button class="b s" data-x="bx">Close</button></div>${tbl(rs.slice(0,300))}${rs.length>300?'<p class="mu">Showing first 300 rows; export for all.</p>':''}`;$('bc').value=c}
+function mopts(id){const ms=[...new Set(ALL.map(x=>x.od&&x.od.slice(0,7)).filter(Boolean))].sort();if(!S[id]||!ms.includes(S[id]))S[id]=ms[ms.length-1]||'';return`<label>Month<select data-m="${id}">${ms.map(m=>`<option ${m==S[id]?'selected':''}>${m}</option>`).join('')}</select></label>`}
+function ch(id,cfg){if(S.ch$[id])S.ch$[id].destroy();const c=$(id);if(c)S.ch$[id]=new Chart(c,Object.assign({options:{responsive:true,maintainAspectRatio:false}},cfg))}
+function monthly(){const mo=mopts('mo'),l=filt(true).filter(x=>x.od&&x.od.slice(0,7)==S.mo),D=by(l,x=>x.od).map(([d,a])=>row(d,a)),tot=row(S.mo,l),t=(id,h)=>`<div class="card"><h3>${h}</h3><div class="cv"><canvas id="${id}"></canvas></div></div>`;
+$('p-mo').innerHTML=`<div class="card"><div class="f">${mo}<span class="mu">Shift, picker and packer filters apply on all tabs. Monthly tabs use all dates.</span></div></div><div class="grid"><div class="k"><small>Monthly Unique Orders</small><b>${tot.Orders}</b></div><div class="k"><small>Avg Pick / Pack TAT</small><b>${tot['Avg Pick TAT']} / ${tot['Avg Pack TAT']}</b></div><div class="k"><small>Avg A2P</small><b>${tot['Avg A2P']}</b></div><div class="k g"><small>5 / 10-Min %</small><b>${pc(tot.r.P.p5)} / ${pc(tot.r.P.p10)}</b></div><div class="k r"><small>Total SLA Breaches (>5 / >10)</small><b>${tot['5-Min Breaches']} / ${tot['10-Min Breaches']}</b></div><div class="k"><small>Day / Night Orders</small><b>${tot['Day Orders']} / ${tot['Night Orders']}</b></div></div>
+<div class="cg">${t('c1','Daily Order Volume')}${t('c2','Pick vs Pack Avg TAT')}${t('c3','Daily Achievement %')}${t('c4','SLA Breach Trend')}${t('c5','Shift Distribution')}</div><div class="card" style="margin-top:14px"><h3>Daily breakdown</h3>${tbl(D)}</div>`;
+const L=D.map(r=>r.Label.slice(5)),tk=y=>({y:{ticks:{callback:fmt}}});
+ch('c1',{type:'bar',data:{labels:L,datasets:[{label:'Orders',data:D.map(r=>r.Orders),backgroundColor:'#2563eb'}]}});
+ch('c2',{type:'line',data:{labels:L,datasets:[{label:'Pick',data:D.map(r=>r.r.p.avg),borderColor:'#2563eb'},{label:'Pack',data:D.map(r=>r.r.k.avg),borderColor:'#ea580c'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{ticks:{callback:fmt}}},plugins:{tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt(c.raw)}}}}});
+ch('c3',{type:'line',data:{labels:L,datasets:[{label:'≤5 min %',data:D.map(r=>r.r.P.p5),borderColor:'#16a34a'},{label:'≤10 min %',data:D.map(r=>r.r.P.p10),borderColor:'#2563eb'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}});
+ch('c4',{type:'bar',data:{labels:L,datasets:[{label:'>5 min',data:D.map(r=>r.r.P.a5),backgroundColor:'#ea580c'},{label:'>10 min',data:D.map(r=>r.r.P.a10),backgroundColor:'#dc2626'}]}});
+ch('c5',{type:'doughnut',data:{labels:['Day','Night'],datasets:[{data:[tot['Day Orders'],tot['Night Orders']],backgroundColor:['#2563eb','#0f1f3d']}]}})}
+function analysis(){const l=filt(true),M=by(l,x=>x.od&&x.od.slice(0,7)),rows=M.map(([m,a],i)=>{const r=row(m,a),D=by(a,x=>x.od).map(([d,z])=>row(d,z)).filter(x=>x.r.P.valid),b=[...D].sort((x,y)=>y.r.P.p10-x.r.P.p10||y.Orders-x.Orders),pv=i?M[i-1][1].length:null;
+return Object.assign({},r,{'MoM Volume':pv?((r.Orders-pv)/pv*100).toFixed(1)+'%':'–','Best Day':b[0]?b[0].Label+' ('+pc(b[0].r.P.p10)+')':'–','Lowest Day':b.length?b[b.length-1].Label+' ('+pc(b[b.length-1].r.P.p10)+')':'–'})});
+$('p-ma').innerHTML=`<div class="card"><h3>Month-on-month analysis</h3><p class="mu">Monthly averages are computed from individual valid orders, not averaged daily figures. Best/lowest day ranked by 10-minute achievement.</p>${tbl(rows,['Label','Orders','MoM Volume','Avg Pick TAT','Avg Pack TAT','Avg A2P','Pack 5-Min %','Pack 10-Min %','Pick 5-Min %','Pick 10-Min %','5-Min Breaches','10-Min Breaches','Best Day','Lowest Day'])}</div><div class="cg"><div class="card"><h3>Order volume</h3><div class="cv"><canvas id="m1"></canvas></div></div><div class="card"><h3>Achievement %</h3><div class="cv"><canvas id="m2"></canvas></div></div></div>`;
+const L=rows.map(r=>r.Label);ch('m1',{type:'bar',data:{labels:L,datasets:[{label:'Orders',data:rows.map(r=>r.Orders),backgroundColor:'#2563eb'}]}});
+ch('m2',{type:'line',data:{labels:L,datasets:[{label:'≤5 min %',data:rows.map(r=>r.r.P.p5),borderColor:'#16a34a'},{label:'≤10 min %',data:rows.map(r=>r.r.P.p10),borderColor:'#2563eb'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}})}
+function ppl(l,p,nm,lab){const rows=by(l.filter(x=>x['h'+p]),x=>x[nm]).map(([n,a])=>{const s=st(a,p);return{[lab]:n,'Total Unique Orders':a.length,'Average TAT':fmt(s.avg),'Within 5 Min':s.w5,'Above 5 Min':s.a5,'Within 10 Min':s.w10,'Above 10 Min':s.a10,'5-Minute %':pc(s.p5),'10-Minute %':pc(s.p10),_:{n:a.length,t:s.avg??1e9,a:s.p5??-1,b:s.p10??-1}}});
+const k={n:'n',t:'t',a:'a',b:'b'}[S.ps],d=S.pd;rows.sort((x,y)=>(k=='t'?x._[k]-y._[k]:y._[k]-x._[k])*(d));return rows.map(r=>{delete r._;return r})}
+function people(){const l=filt();S.pr={Picker:ppl(l,'p','pn','Picker Name'),Packer:ppl(l,'k','kn','Packer Name')};
+$('p-pa').innerHTML=`<div class="card"><div class="f"><label>Sort by<select id="ps"><option value="n">Order count</option><option value="t">Average TAT</option><option value="a">5-min achievement</option><option value="b">10-min achievement</option></select></label><label>Order<select id="pdir"><option value="1">Best / highest first</option><option value="-1">Reverse</option></select></label></div></div>
+<div class="card"><h3>Picker-wise performance</h3>${tbl(S.pr.Picker)}</div><div class="card"><h3>Packer-wise performance</h3>${S.pr.Packer.length?tbl(S.pr.Packer):'<p class="mu">No Packer Name column found in uploaded Pack Data.</p>'}</div>`;$('ps').value=S.ps;$('pdir').value=String(S.pd)}
+S.pd=1;
+function upload(){const z=(t,l)=>`<div class="card"><h3>Upload ${l} Data</h3><div class="up"><input type="file" accept=".csv,text/csv" data-u="${t}"><p class="mu">Order No, Allocation, ${l} Date &amp; Time, ${l}er Name (optional)</p><div id="st-${t}">${S.msg[t]||'<span class="mu">No file uploaded in this session</span>'}</div><p class="mu">Stored: ${S[t].size.toLocaleString()} unique orders</p></div></div>`;
+const X=['Daily Pick & Pack Summary','Monthly Performance Report','Picker-wise Performance Report','Packer-wise Performance Report','5-minute breach orders','10-minute breach orders','Invalid timestamp records'];
+$('p-up').innerHTML=`<div class="cg">${z('pick','Pick')}${z('pack','Pack')}</div><p class="mu">${S.db?'Saved in this browser — data survives refresh and stays on this device only. Re-uploading a file or a corrected file updates matching orders, never duplicates them.':'Storage is unavailable in this view, so data will be lost on refresh.'}</p>
+<div class="card"><h3>Export reports</h3>${X.map((n,i)=>`<div class="f" style="margin-bottom:6px"><span style="min-width:240px">${n}</span><button class="b s" data-e="${i}" data-f="csv">CSV</button><button class="b" data-e="${i}" data-f="xlsx">Excel</button></div>`).join('')}<p class="mu">Reports respect the current Shift/Picker/Packer filters (and date filters, except monthly).</p></div>
+<div class="card"><h3>Upload history</h3>${tbl(S.ups.map(u=>({Uploaded:new Date(u.ts).toLocaleString(),Type:u.type,File:u.name,Records:u.rec,'Duplicates removed':u.dups,'Unique':u.uniq})))}</div>`}
+// ---------- export ----------
+function invalid(l){const o=[];l.forEach(x=>{[['p','Pick'],['k','Pack']].forEach(([p,n])=>{if(x['h'+p]&&x[p+'S']=='bad')o.push({'Order No':x.o,Dataset:n,Reason:x[p+'T'],'Allocation Date & Time':fdt(x.a),'Pick Date & Time':fdt(x.pt),'Pack Date & Time':fdt(x.kt)})})});return o}
+function reports(i){const l=i==1?filt(true):filt(),strip=r=>r.map(x=>{const y={...x};delete y.r;return y});
+return[()=>strip(by(l,x=>x.od).map(([d,a])=>row(d,a))),()=>strip(by(filt(true),x=>x.od&&x.od.slice(0,7)).map(([d,a])=>row(d,a))),()=>ppl(l,'p','pn','Picker Name'),()=>ppl(l,'k','kn','Packer Name'),()=>breachRows(l,'5'),()=>breachRows(l,'10'),()=>invalid(l)][i]()}
+async function dl(name,rows,f){if(!rows.length||!S.dl)return;const ks=Object.keys(rows[0]);let data,fn=name.replace(/[^a-z0-9]+/gi,'_')+'.'+f;
+if(f=='csv')data='\uFEFF'+[ks.join(',')].concat(rows.map(r=>ks.map(k=>'"'+String(r[k]??'').replace(/"/g,'""')+'"').join(','))).join('\n');
+else{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Report');data=XLSX.write(wb,{bookType:'xlsx',type:'array'})}
+try{await S.dl.save({filename:fn,data})}catch(e){}}
+// ---------- events ----------
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t],[data-b],[data-x],[data-e]');if(!t)return;
+if(t.dataset.t){S.tab=t.dataset.t;S.bk=null;render()}
+else if(t.dataset.b){S.bk=t.dataset.b;render();$('bd').scrollIntoView({behavior:'smooth'})}
+else if(t.dataset.x=='bx'){S.bk=null;render()}
+else if(t.dataset.x){dl('Breach_Orders_'+S.bk+'min',breachRows(filt(),S.bk),t.dataset.x=='bxl'?'xlsx':'csv')}
+else if(t.dataset.e){const i=+t.dataset.e;dl(['Daily_Summary','Monthly_Report','Picker_Report','Packer_Report','Breach_5min','Breach_10min','Invalid_Timestamps'][i],reports(i),t.dataset.f)}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.u){if(t.files[0])ingest(t.dataset.u,t.files[0]);t.value=''}
+else if(t.dataset.m){S[t.dataset.m]=t.value;render()}else if(t.id=='ps'||t.id=='pdir'){S.ps=$('ps').value;S.pd=+$('pdir').value<0?-1:1;if(t.id=='pdir')S.pd=$('pdir').value=='1'?1:-1;render()}
+else if(t.closest('#fb')||t.id=='bc')render()});
+document.addEventListener('input',e=>{if(e.target.id=='bq'){const p=e.target.selectionStart;renderBd(filt());const q=$('bq');q.focus();q.setSelectionRange(p,p)}});
+$('rs').onclick=()=>{['fd','fs','fe','fm','fy','sh','pk','kk'].forEach(i=>$(i).value='');render()};
+render();init();
+</script></body></html>
